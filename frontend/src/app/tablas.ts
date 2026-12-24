@@ -1,6 +1,7 @@
 import { Component, inject, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { KeyValuePipe } from '@angular/common';
+import { SnackbarService } from './snackbar';
 
 interface Opcion { value: any; label: string; }
 interface Tabla { editables: string[]; key: string[]; insertables: string[]; filas: Record<string, any>[]; opciones: Record<string, Opcion[]>; total: number; page: number; size: number; opcionesFiltro: Record<string, string[]>; }
@@ -22,10 +23,6 @@ interface Tabla { editables: string[]; key: string[]; insertables: string[]; fil
           <button class="tab-btn" [class.active]="actual === t" (click)="cargar(t)">{{ etiquetaTabla(t) }}</button>
         }
       </div>
-
-      @if (mensaje()) {
-        <p class="status" [class.success]="mensaje() === 'Cambio guardado.' || mensaje() === 'Entrada agregada.' || mensaje() === 'Fila eliminada.'" [class.error]="mensaje().startsWith('No se pudo')">{{ mensaje() }}</p>
-      }
 
       @if (tabla(); as t) {
         <div class="add-bar">
@@ -49,7 +46,7 @@ interface Tabla { editables: string[]; key: string[]; insertables: string[]; fil
                 </div>
                 <div class="field">
                   <label for="pl-empresa">Empresa</label>
-                  <select id="pl-empresa" class="select-input" [value]="empresaPlanilla()" (change)="onEmpresaPlanilla($any($event.target).value)" [disabled]="!!nuevo()['numero'] && !numeroNuevo()">
+                  <select id="pl-empresa" class="select-input" [value]="empresaPlanilla()" (change)="onEmpresaPlanilla($any($event.target).value)">
                     <option value="">Seleccionar empresa...</option>
                     @for (e of empresasPlanilla(); track e) { <option [value]="e">{{ e }}</option> }
                   </select>
@@ -265,10 +262,10 @@ interface Tabla { editables: string[]; key: string[]; insertables: string[]; fil
 })
 export class Tablas {
   private http = inject(HttpClient);
+  private snack = inject(SnackbarService);
   actual = '';
   tablasDisponibles = ['mineros', 'productos', 'planillas'];
   tabla = signal<Tabla | null>(null);
-  mensaje = signal('');
   nuevo = signal<Record<string, string>>({});
   sinOrden = () => 0;
   empresasPlanilla = signal<string[]>([]);
@@ -326,7 +323,6 @@ export class Tablas {
     this.ordenDir = 'asc';
     this.page = 1;
     this.filtros = {};
-    this.mensaje.set('Cargando...');
     this.fetchTabla(() => {
       this.nuevo.set(this.inicialNuevo(nombre));
       if (nombre === 'planillas') this.cargarContextoPlanilla();
@@ -338,8 +334,8 @@ export class Tablas {
     if (this.orden) { params.orden = this.orden; params.dir = this.ordenDir; }
     for (const k of Object.keys(this.filtros)) if (this.filtros[k]) params['f_' + k] = this.filtros[k];
     this.http.get<Tabla>(`/api/tablas/${this.actual}`, { params }).subscribe({
-      next: t => { this.tabla.set(t); this.mensaje.set(''); luego?.(); },
-      error: () => this.mensaje.set('No se pudo cargar la tabla.'),
+      next: t => { this.tabla.set(t); luego?.(); },
+      error: () => this.snack.mostrar('No se pudo cargar la tabla.', 'error'),
     });
   }
 
@@ -415,9 +411,9 @@ export class Tablas {
       },
     });
     if (!this.minerosTodos.length) {
-      this.http.get<any>('/api/tablas/mineros').subscribe({
+      this.http.get<any>('/api/tablas/mineros/todos').subscribe({
         next: t => {
-          this.minerosTodos = (t.filas ?? []).map((f: any) => ({ id: f.id, nombre: f.nombre, empresa: f.empresa }));
+          this.minerosTodos = (t ?? []).map((f: any) => ({ id: f.id, nombre: f.nombre, empresa: f.empresa }));
           this.aplicarFiltroMineros();
         },
       });
@@ -425,43 +421,21 @@ export class Tablas {
   }
 
   onEmpresaPlanilla(valor: string) {
-    this.empresaAutoFijada = false;
     this.empresaPlanilla.set(valor);
-    this.empresaValida.set(false);
-    if (!this.numeroNuevo()) this.setNuevo('numero', '');
-    this.cargarContextoPlanilla(valor || undefined, undefined);
+    this.aplicarFiltroMineros(valor);
   }
 
   onNumeroPlanilla(valor: string) {
     if (valor === '__nueva__') {
       this.numeroNuevo.set(true);
-      if (this.empresaAutoFijada) {
-        this.empresaAutoFijada = false;
-        this.empresaPlanilla.set('');
-        this.empresaValida.set(false);
-        this.aplicarFiltroMineros('');
-      }
-      const empresa = this.empresaPlanilla();
       this.setNuevo('numero', String(this.siguienteNumeroPlanilla() ?? ''));
-      this.cargarContextoPlanilla(empresa || undefined);
       return;
     }
     this.numeroNuevo.set(false);
     this.setNuevo('numero', valor);
-    this.empresaAutoFijada = false;
-    if (valor) {
-      this.empresaPlanilla.set('');
-      this.empresaValida.set(false);
-      this.cargarContextoPlanilla(undefined, valor);
-    } else {
-      this.empresaPlanilla.set('');
-      this.empresaValida.set(false);
-      this.cargarContextoPlanilla();
-    }
   }
 
   puedeGuardarPlanilla() {
-    if (this.validandoEmpresa() || !this.empresaValida()) return false;
     const n = this.nuevo();
     if (!String(n['numero'] ?? '').trim()) return false;
     if (!String(n['idm'] ?? '').trim() && !this.mineroFiltro().trim()) return false;
@@ -589,8 +563,8 @@ export class Tablas {
 
   guardar(id: unknown, columna: string, valor: string) {
     this.http.put(`/api/tablas/${this.actual}/${id}`, { [columna]: valor }, { responseType: 'text' }).subscribe({
-      next: () => { this.mensaje.set('Cambio guardado.'); this.fetchTabla(); },
-      error: (e) => this.mensaje.set(this.msgError(e, 'No se pudo guardar el cambio.')),
+      next: () => { this.snack.mostrar('Cambio guardado.', 'ok'); this.fetchTabla(); },
+      error: (e) => this.snack.mostrar(this.msgError(e, 'No se pudo guardar el cambio.'), 'error'),
     });
   }
 
@@ -598,25 +572,24 @@ export class Tablas {
     if (this.actual === 'planillas') {
       const texto = this.mineroFiltro().trim();
       const idm = this.nuevo()['idm'];
-      if (!idm && !texto) { this.mensaje.set('Selecciona o escribe un minero.'); return; }
+      if (!idm && !texto) { this.snack.mostrar('Selecciona o escribe un minero.', 'error'); return; }
       if (!idm && texto) {
         const empresa = this.empresaPlanilla();
-        if (!empresa) { this.mensaje.set('Selecciona una empresa primero.'); return; }
-        this.mensaje.set('Guardando...');
+        if (!empresa) { this.snack.mostrar('Selecciona una empresa primero.', 'error'); return; }
         this.http.post('/api/tablas/mineros', { nombre: texto, empresa }, { responseType: 'text' }).subscribe({
           next: () => {
-            this.http.get<any>('/api/tablas/mineros').subscribe({
+            this.http.get<any>('/api/tablas/mineros/todos').subscribe({
               next: t => {
-                this.minerosTodos = (t.filas ?? []).map((f: any) => ({ id: f.id, nombre: f.nombre, empresa: f.empresa }));
+                this.minerosTodos = (t ?? []).map((f: any) => ({ id: f.id, nombre: f.nombre, empresa: f.empresa }));
                 this.aplicarFiltroMineros(empresa);
                 const nuevo = this.minerosTodos.find(m => m.nombre === texto && m.empresa === empresa);
-                if (!nuevo) { this.mensaje.set('No se pudo agregar el minero.'); return; }
+                if (!nuevo) { this.snack.mostrar('No se pudo agregar el minero.', 'error'); return; }
                 this.setNuevo('idm', String(nuevo.id));
                 this.enviarCrear();
               },
             });
           },
-          error: (e) => this.mensaje.set(this.msgError(e, 'No se pudo agregar el minero.')),
+          error: (e) => this.snack.mostrar(this.msgError(e, 'No se pudo agregar el minero.'), 'error'),
         });
         return;
       }
@@ -629,8 +602,8 @@ export class Tablas {
       const items = this.itemsPlanilla()
         .filter(it => it.idp || String(it.unidad).trim())
         .map(it => ({ idp: Number(it.idp), unidad: Number(it.unidad) }));
-      if (!items.length) { this.mensaje.set('Agrega al menos un producto.'); return; }
-      if (items.some(it => !it.idp || !it.unidad || it.unidad <= 0)) { this.mensaje.set('Completa producto y unidad válidos.'); return; }
+      if (!items.length) { this.snack.mostrar('Agrega al menos un producto.', 'error'); return; }
+      if (items.some(it => !it.idp || !it.unidad || it.unidad <= 0)) { this.snack.mostrar('Completa producto y unidad válidos.', 'error'); return; }
       const payload = {
         numero: Number(this.nuevo()['numero']),
         idm: Number(this.nuevo()['idm']),
@@ -638,23 +611,21 @@ export class Tablas {
         ticket: this.nuevo()['ticket'] === 'true',
         items,
       };
-      if (!payload.numero || !payload.idm) { this.mensaje.set('Completa empresa, ficha y minero.'); return; }
-      this.mensaje.set('Guardando...');
+      if (!payload.numero || !payload.idm) { this.snack.mostrar('Completa empresa, ficha y minero.', 'error'); return; }
       this.http.post('/api/planillas/batch', payload, { responseType: 'text' }).subscribe({
         next: () => this.crearOk(),
-        error: (e) => this.mensaje.set(this.msgError(e, 'No se pudo agregar la entrada.')),
+        error: (e) => this.snack.mostrar(this.msgError(e, 'No se pudo agregar la entrada.'), 'error'),
       });
       return;
     }
-    this.mensaje.set('Guardando...');
     this.http.post(`/api/tablas/${this.actual}`, this.nuevo(), { responseType: 'text' }).subscribe({
       next: () => this.crearOk(),
-      error: (e) => this.mensaje.set(this.msgError(e, 'No se pudo agregar la entrada.')),
+      error: (e) => this.snack.mostrar(this.msgError(e, 'No se pudo agregar la entrada.'), 'error'),
     });
   }
 
   private crearOk() {
-    this.mensaje.set('Entrada agregada.');
+    this.snack.mostrar('Entrada agregada.', 'ok');
     this.nuevo.set(this.inicialNuevo(this.actual));
     this.mostrarAgregar.set(false);
     this.empresaNueva.set(false);
@@ -673,8 +644,8 @@ export class Tablas {
   eliminar(id: string) {
     if (!confirm('¿Eliminar esta fila?')) return;
     this.http.delete(`/api/tablas/${this.actual}/${id}`, { responseType: 'text' }).subscribe({
-      next: () => { this.mensaje.set('Fila eliminada.'); this.fetchTabla(); },
-      error: (e) => this.mensaje.set(this.msgError(e, 'No se pudo eliminar la fila.')),
+      next: () => { this.snack.mostrar('Fila eliminada.', 'ok'); this.fetchTabla(); },
+      error: (e) => this.snack.mostrar(this.msgError(e, 'No se pudo eliminar la fila.'), 'error'),
     });
   }
 
@@ -692,8 +663,8 @@ export class Tablas {
     const om = this.obsModal();
     if (!om) return;
     this.http.put(`/api/tablas/planillas/${encodeURIComponent(om.id)}`, { observaciones: om.texto }, { responseType: 'text' }).subscribe({
-      next: () => { this.mensaje.set('Cambio guardado.'); this.cerrarObs(); this.fetchTabla(); },
-      error: (e) => this.mensaje.set(this.msgError(e, 'No se pudo guardar la observación.')),
+      next: () => { this.snack.mostrar('Cambio guardado.', 'ok'); this.cerrarObs(); this.fetchTabla(); },
+      error: (e) => this.snack.mostrar(this.msgError(e, 'No se pudo guardar la observación.'), 'error'),
     });
   }
 

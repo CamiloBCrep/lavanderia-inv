@@ -792,6 +792,65 @@ tbody tr:hover td.sticky-col {
   margin-bottom: -1px;
 }
 
+.snackbar {
+  position: fixed;
+  left: 16px;
+  right: 16px;
+  bottom: calc(16px + env(safe-area-inset-bottom));
+  margin: 0 auto;
+  max-width: 480px;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #1f3652;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  box-shadow: 0 8px 24px rgba(31, 54, 82, 0.25);
+  animation: snackbar-in 0.2s ease-out;
+}
+
+.snackbar.ok {
+  background: var(--success);
+}
+
+.snackbar.error {
+  background: var(--danger);
+}
+
+.snackbar span {
+  flex: 1;
+}
+
+.snackbar-close {
+  background: transparent;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 1;
+  padding: 4px;
+  opacity: 0.85;
+}
+
+.snackbar-close:hover {
+  opacity: 1;
+}
+
+@keyframes snackbar-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 @media (max-width: 700px) {
   .app-shell {
     padding: 20px 14px 28px;

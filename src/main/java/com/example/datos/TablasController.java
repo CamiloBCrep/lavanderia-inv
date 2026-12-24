@@ -117,6 +117,12 @@ public class TablasController {
         "opciones", opciones(tabla), "total", total, "page", page, "size", size, "opcionesFiltro", opcionesFiltro);
   }
 
+  @GetMapping("/{tabla}/todos")
+  public List<Map<String, Object>> todos(@PathVariable String tabla) {
+    editables(tabla);
+    return jdbc.queryForList(selectSql(tabla) + " order by " + ordenSql(tabla, claves(tabla)));
+  }
+
   @PutMapping("/{tabla}/{id}")
   public void actualizar(@PathVariable String tabla, @PathVariable String id,
       @RequestBody Map<String, String> cambios) {

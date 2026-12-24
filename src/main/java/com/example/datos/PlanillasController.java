@@ -31,14 +31,15 @@ public class PlanillasController {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Agrega al menos un producto");
     var obsid = observaciones.obtenerOCrear(req.observaciones());
     var ticket = req.ticket() != null && req.ticket();
+    var registroId = jdbc.queryForObject("select nextval('registro_id_seq')", Integer.class);
     var lote = new ArrayList<Object[]>();
     for (var it : req.items()) {
       if (it == null || it.idp() == null || it.unidad() == null || it.unidad() <= 0)
         throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Producto o unidad inválidos");
-      lote.add(new Object[]{req.numero(), req.idm(), it.idp(), it.unidad(), obsid, ticket});
+      lote.add(new Object[]{req.numero(), req.idm(), it.idp(), it.unidad(), obsid, ticket, registroId});
     }
     try {
-      jdbc.batchUpdate("insert into planillas (numero, idm, idp, unidad, obsid, ticket) values (?, ?, ?, ?, ?, ?)", lote);
+      jdbc.batchUpdate("insert into planillas (numero, idm, idp, unidad, obsid, ticket, registro_id) values (?, ?, ?, ?, ?, ?, ?)", lote);
     } catch (DataIntegrityViolationException e) {
       throw new ResponseStatusException(HttpStatus.CONFLICT, "No se pudo crear la planilla: datos inválidos");
     }
@@ -48,7 +49,7 @@ public class PlanillasController {
   public List<Map<String, Object>> detalle(@RequestParam(required = false) Integer numero,
       @RequestParam(required = false) String empresa) {
     var sql = new StringBuilder("""
-        select pl.id, pl.fecha, pl.numero, pl.ticket, pl.obsid,
+        select pl.id, pl.registro_id, pl.fecha, pl.numero, pl.ticket, pl.obsid,
                coalesce(o.observacion, '') as observaciones,
                m.nombre as minero, m.empresa, p.producto, pl.unidad,
                (pl.unidad * pl.precio_unitario) as total

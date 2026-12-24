@@ -1,5 +1,6 @@
-import { Component } from '@angular/core';
+import { Component, inject } from '@angular/core';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { SnackbarService } from './snackbar';
 
 @Component({
   selector: 'app-root',
@@ -18,7 +19,15 @@ import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
         <a routerLink="/tablas" routerLinkActive="active" class="nav-link">Panel de administración</a>
       </nav>
       <router-outlet />
+      @if (snack.actual(); as s) {
+        <div class="snackbar" [class.ok]="s.tipo === 'ok'" [class.error]="s.tipo === 'error'" role="status" aria-live="polite">
+          <span>{{ s.texto }}</span>
+          <button type="button" class="snackbar-close" (click)="snack.cerrar()" aria-label="Cerrar">✕</button>
+        </div>
+      }
     </div>
   `,
 })
-export class App {}
+export class App {
+  snack = inject(SnackbarService);
+}

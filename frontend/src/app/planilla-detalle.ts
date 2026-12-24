@@ -1,8 +1,9 @@
 import { Component, inject, signal } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { forkJoin } from 'rxjs';
+import { SnackbarService } from './snackbar';
 
-interface DetalleFila { id: number; minero: string; empresa: string; producto: string; unidad: number; total: number; fecha?: string | number; numero?: number; ticket?: boolean; observaciones?: string; }
+interface DetalleFila { id: number; registro_id?: number; minero: string; empresa: string; producto: string; unidad: number; total: number; fecha?: string | number; numero?: number; ticket?: boolean; observaciones?: string; }
 interface FilaPivot { minero: string; valores: Record<string, number | string>; total: number; ids: string[]; ticket: boolean; observaciones: string; }
 interface Opcion { value: any; label: string; }
 
@@ -19,20 +20,13 @@ interface Opcion { value: any; label: string; }
 
       <div class="toolbar">
         <div class="field">
-          <label for="empresa">Empresa</label>
-          <select id="empresa" class="select-input" [value]="empresaSel()" (change)="onEmpresa($any($event.target).value)">
-            <option value="">Seleccionar empresa...</option>
-            @for (e of empresas(); track e) { <option [value]="e">{{ e }}</option> }
-          </select>
-        </div>
-        <div class="field">
           <label for="numero">N° planilla</label>
           <select id="numero" class="select-input" [value]="numeroSel()" (change)="onNumero($any($event.target).value)">
             <option value="">Seleccionar planilla...</option>
             @for (n of numeros(); track n) { <option [value]="n">{{ n }}</option> }
           </select>
         </div>
-        <button class="btn btn-primary" (click)="buscar()">Buscar</button>
+        <button class="btn btn-primary" (click)="buscar()">Ver</button>
       </div>
 
       <div class="add-bar">
@@ -41,61 +35,116 @@ interface Opcion { value: any; label: string; }
         <button class="btn btn-secondary add-toggle" (click)="abrir('producto')"><span class="plus">+</span> Agregar producto</button>
       </div>
 
-      @if (mensaje()) {
-        <p class="status" [class.error]="tipoMensaje() === 'error'">{{ mensaje() }}</p>
-      }
-
-      @if (buscado() && filas().length) {
+      @if (buscado() && (filas().length || registros().length)) {
         <div class="planilla-info">
           <p class="planilla-titulo">Planilla N° {{ numeroSel() }}</p>
           <p class="planilla-fechas">Rango de fechas: {{ rangoFechas() }}</p>
         </div>
       }
 
-      @if (filas().length) {
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Minero</th>
-                @for (p of productos(); track p) {
-                  <th>{{ p }}</th>
-                }
-                <th>Total</th>
-                <th class="col-compact sticky-col ticket-col"></th>
-                <th class="col-compact sticky-col obs-col"></th>
-              </tr>
-            </thead>
-            <tbody>
-              @for (f of filas(); track f.minero) {
-                <tr>
-                  <td>{{ f.minero }}</td>
-                  @for (p of productos(); track p) {
-                    <td>{{ f.valores[p] ?? '' }}</td>
-                  }
-                  <td><strong>{{ f.total }}</strong></td>
-                  <td class="col-compact sticky-col ticket-col"><input type="checkbox" class="ticket-check" [checked]="f.ticket" (change)="actualizarTicket(f, $any($event.target).checked)" aria-label="Ticket" title="Ticket" /></td>
-                  <td class="col-compact sticky-col obs-col">
-                    <button class="icon-btn obs" (click)="abrirObs(f)" aria-label="Observaciones" title="Observaciones">
-                      <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M4 4h16v12H7l-3 3V4zm2 2v9.17L7.17 14H18V6H6z"/></svg>
-                    </button>
-                  </td>
-                </tr>
-              }
-            </tbody>
-            <tfoot>
-              <tr class="total-row">
-                <td><strong>Total general</strong></td>
-                @for (p of productos(); track p) { <td></td> }
-                <td><strong>{{ totalGeneral() }}</strong></td>
-                <td class="col-compact sticky-col ticket-col"></td>
-                <td class="col-compact sticky-col obs-col"></td>
-              </tr>
-            </tfoot>
-          </table>
+      @if (buscado()) {
+        <div class="toolbar">
+          <div class="field">
+            <label for="empresa">Empresa</label>
+            <select id="empresa" class="select-input" [value]="empresaSel()" (change)="onEmpresa($any($event.target).value)">
+              <option value="">Seleccionar empresa...</option>
+              @for (e of empresas(); track e) { <option [value]="e">{{ e }}</option> }
+            </select>
+          </div>
         </div>
-      } @else if (buscado() && !mensaje()) {
-        <div class="empty-note">Sin resultados para los filtros indicados.</div>
+        @if (empresaSel() && !cargando() && !errorCarga()) {
+          <div class="tabs">
+            <button class="tab-btn" [class.active]="vista() === 'resumen'" (click)="vista.set('resumen')">Resumen</button>
+            <button class="tab-btn" [class.active]="vista() === 'registros'" (click)="vista.set('registros')">Registros</button>
+          </div>
+        }
+      }
+
+      @if (buscado() && empresaSel() && !cargando() && !errorCarga() && vista() === 'resumen') {
+        @if (filas().length) {
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Minero</th>
+                  @for (p of productos(); track p) {
+                    <th>{{ p }}</th>
+                  }
+                  <th>Total</th>
+                  <th class="col-compact sticky-col ticket-col"></th>
+                  <th class="col-compact sticky-col obs-col"></th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (f of filas(); track f.minero) {
+                  <tr>
+                    <td>{{ f.minero }}</td>
+                    @for (p of productos(); track p) {
+                      <td>{{ f.valores[p] ?? '' }}</td>
+                    }
+                    <td><strong>{{ f.total }}</strong></td>
+                    <td class="col-compact sticky-col ticket-col"><input type="checkbox" class="ticket-check" [checked]="f.ticket" (change)="actualizarTicket(f, $any($event.target).checked)" aria-label="Ticket" title="Ticket" /></td>
+                    <td class="col-compact sticky-col obs-col">
+                      <button class="icon-btn obs" (click)="abrirObs(f)" aria-label="Observaciones" title="Observaciones">
+                        <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M4 4h16v12H7l-3 3V4zm2 2v9.17L7.17 14H18V6H6z"/></svg>
+                      </button>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+              <tfoot>
+                <tr class="total-row">
+                  <td><strong>Total general</strong></td>
+                  @for (p of productos(); track p) { <td></td> }
+                  <td><strong>{{ totalGeneral() }}</strong></td>
+                  <td class="col-compact sticky-col ticket-col"></td>
+                  <td class="col-compact sticky-col obs-col"></td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        } @else {
+          <div class="empty-note">Sin resultados para los filtros indicados.</div>
+        }
+      }
+
+      @if (buscado() && empresaSel() && !cargando() && !errorCarga() && vista() === 'registros') {
+        @if (registros().length) {
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>id</th>
+                  <th>registro_id</th>
+                  <th>fecha</th>
+                  <th>ficha</th>
+                  <th>empresa</th>
+                  <th>minero</th>
+                  <th>producto</th>
+                  <th>unidad</th>
+                  <th>ticket</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (r of registros(); track r.id) {
+                  <tr>
+                    <td class="col-compact"><span class="muted-value">{{ r.id }}</span></td>
+                    <td class="col-compact"><span class="muted-value">{{ r.registro_id }}</span></td>
+                    <td class="col-compact"><span class="muted-value">{{ fechaRegistro(r.fecha) }}</span></td>
+                    <td class="col-compact"><span class="muted-value">{{ r.numero }}</span></td>
+                    <td><span class="muted-value">{{ r.empresa }}</span></td>
+                    <td><span class="muted-value">{{ r.minero }}</span></td>
+                    <td><span class="muted-value">{{ r.producto }}</span></td>
+                    <td><span class="muted-value">{{ r.unidad }}</span></td>
+                    <td class="col-compact"><input type="checkbox" class="ticket-check" [checked]="!!r.ticket" disabled aria-label="Ticket" title="Ticket" /></td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        } @else {
+          <div class="empty-note">Sin resultados para los filtros indicados.</div>
+        }
       }
 
       @if (modal(); as m) {
@@ -105,10 +154,6 @@ interface Opcion { value: any; label: string; }
               <h3>{{ tituloModal() }}</h3>
               <button class="icon-btn edit" (click)="cerrar()" aria-label="Cerrar">✕</button>
             </div>
-
-            @if (modalMsg()) {
-              <p class="status" [class.error]="modalTipo() === 'error'" [class.success]="modalTipo() === 'ok'">{{ modalMsg() }}</p>
-            }
 
             <div class="toolbar">
               @if (m === 'planilla') {
@@ -124,7 +169,6 @@ interface Opcion { value: any; label: string; }
                   <label>Empresa</label>
                   <div class="combo">
                     <input type="text" placeholder="Buscar o escribir empresa..." [value]="empresaPlanilla()"
-                      [disabled]="!!nuevoPlanilla()['numero'] && !numeroNuevo()"
                       (focus)="empresaComboAbierto.set(true)"
                       (blur)="empresaComboAbierto.set(false)"
                       (input)="onEmpresaPlanillaInput($any($event.target).value)" />
@@ -262,21 +306,22 @@ interface Opcion { value: any; label: string; }
 })
 export class PlanillaDetalle {
   private http = inject(HttpClient);
+  private snack = inject(SnackbarService);
   productos = signal<string[]>([]);
   filas = signal<FilaPivot[]>([]);
+  registros = signal<DetalleFila[]>([]);
+  vista = signal<'resumen' | 'registros'>('resumen');
   numeros = signal<number[]>([]);
   empresas = signal<string[]>([]);
   empresaSel = signal('');
   numeroSel = signal('');
-  mensaje = signal('');
-  tipoMensaje = signal<'info' | 'error'>('info');
+  cargando = signal(false);
+  errorCarga = signal(false);
   buscado = signal(false);
   rangoFechas = signal('');
   obsModal = signal<{ ids: string[]; texto: string } | null>(null);
 
   modal = signal<'planilla' | 'minero' | 'producto' | null>(null);
-  modalMsg = signal('');
-  modalTipo = signal<'info' | 'error' | 'ok'>('info');
   empresasPlanilla = signal<string[]>([]);
   numerosPlanilla = signal<number[]>([]);
   empresaPlanilla = signal('');
@@ -327,45 +372,61 @@ export class PlanillaDetalle {
 
   onEmpresa(valor: string) {
     this.empresaSel.set(valor);
-    this.numeroSel.set('');
-    this.cargarFiltros(valor || undefined, undefined);
+    if (this.numeroSel() && this.buscado()) this.buscar(true);
   }
 
   onNumero(valor: string) {
     this.numeroSel.set(valor);
-    if (valor) {
-      this.cargarFiltros(undefined, valor);
-    } else {
-      this.empresaSel.set('');
-      this.cargarFiltros();
-    }
-  }
-
-  buscar() {
-    const empresa = this.empresaSel();
-    const numero = this.numeroSel();
-    if (!empresa || !numero) {
-      this.mensaje.set('Selecciona empresa y número de planilla.');
-      this.tipoMensaje.set('error');
-      return;
-    }
-    let params = new HttpParams().set('empresa', empresa).set('numero', numero);
-    this.mensaje.set('Cargando...');
-    this.tipoMensaje.set('info');
+    this.empresaSel.set('');
     this.productos.set([]);
     this.filas.set([]);
+    this.registros.set([]);
     this.rangoFechas.set('');
+    this.cargando.set(false);
+    this.errorCarga.set(false);
     this.buscado.set(false);
+  }
+
+  buscar(mantenerVista = false) {
+    const empresa = this.empresaSel();
+    const numero = this.numeroSel();
+    if (!numero) {
+      this.snack.mostrar('Selecciona un número de planilla.', 'error');
+      return;
+    }
+    this.productos.set([]);
+    this.filas.set([]);
+    this.registros.set([]);
+    this.rangoFechas.set('');
+    if (!mantenerVista) this.vista.set('resumen');
+    this.errorCarga.set(false);
+    if (!empresa) {
+      this.cargando.set(false);
+      this.buscado.set(true);
+      return;
+    }
+    const params = new HttpParams().set('numero', numero).set('empresa', empresa);
+    this.cargando.set(true);
+    this.buscado.set(true);
     this.http.get<DetalleFila[]>('/api/planillas/detalle', { params }).subscribe({
-      next: datos => { this.armarPivot(datos); this.mensaje.set(''); this.buscado.set(true); },
-      error: () => { this.mensaje.set('No se pudo cargar el detalle.'); this.tipoMensaje.set('error'); this.buscado.set(true); },
+      next: datos => {
+        this.registros.set(datos);
+        this.armarPivot(datos);
+        this.cargando.set(false);
+        this.errorCarga.set(false);
+        this.buscado.set(true);
+      },
+      error: () => {
+        this.snack.mostrar('No se pudo cargar el detalle.', 'error');
+        this.cargando.set(false);
+        this.errorCarga.set(true);
+        this.buscado.set(true);
+      },
     });
   }
 
   abrir(tipo: 'planilla' | 'minero' | 'producto') {
     this.modal.set(tipo);
-    this.modalMsg.set('');
-    this.modalTipo.set('info');
     this.empresaNueva.set(false);
     this.nuevaEmpresa.set('');
     if (tipo === 'planilla') {
@@ -395,7 +456,7 @@ export class PlanillaDetalle {
     }
   }
 
-  cerrar() { this.modal.set(null); this.modalMsg.set(''); }
+  cerrar() { this.modal.set(null); }
 
   tituloModal() {
     const m = this.modal();
@@ -454,9 +515,9 @@ export class PlanillaDetalle {
       },
     });
     if (!this.minerosTodos.length) {
-      this.http.get<any>('/api/tablas/mineros').subscribe({
+      this.http.get<any>('/api/tablas/mineros/todos').subscribe({
         next: t => {
-          this.minerosTodos = (t.filas ?? []).map((f: any) => ({ id: f.id, nombre: f.nombre, empresa: f.empresa }));
+          this.minerosTodos = (t ?? []).map((f: any) => ({ id: f.id, nombre: f.nombre, empresa: f.empresa }));
           this.aplicarFiltroMineros();
         },
       });
@@ -466,8 +527,8 @@ export class PlanillaDetalle {
   }
 
   cargarProductosOpts() {
-    this.http.get<any>('/api/tablas/productos').subscribe({
-      next: t => this.productosOpts.set((t.filas ?? []).map((p: any) => ({ value: p.id, label: p.producto }))),
+    this.http.get<any>('/api/tablas/productos/todos').subscribe({
+      next: t => this.productosOpts.set((t ?? []).map((p: any) => ({ value: p.id, label: p.producto }))),
     });
   }
 
@@ -533,7 +594,6 @@ export class PlanillaDetalle {
     this.empresaPlanilla.set(valor);
     this.empresaComboAbierto.set(true);
     this.empresaAutoFijada = false;
-    if (!this.numeroNuevo()) this.setPlanilla('numero', '');
     this.empresaMineroFiltro.set('');
     this.validarEmpresaAsync(valor);
   }
@@ -549,42 +609,22 @@ export class PlanillaDetalle {
   onEmpresaPlanilla(valor: string) {
     this.cancelarValidacionEmpresa();
     this.empresaPlanilla.set(valor);
-    this.empresaValida.set(false);
-    if (!this.numeroNuevo()) this.setPlanilla('numero', '');
-    this.cargarContextoPlanilla(valor || undefined, undefined);
+    this.empresaValida.set(!!valor);
+    this.aplicarFiltroMineros(valor);
   }
 
   onNumeroPlanilla(valor: string) {
     this.cancelarValidacionEmpresa();
     if (valor === '__nueva__') {
       this.numeroNuevo.set(true);
-      if (this.empresaAutoFijada) {
-        this.empresaAutoFijada = false;
-        this.empresaPlanilla.set('');
-        this.empresaValida.set(false);
-        this.aplicarFiltroMineros('');
-      }
-      const empresa = this.empresaPlanilla();
       this.setPlanilla('numero', String(this.siguienteNumeroPlanilla() ?? ''));
-      this.cargarContextoPlanilla(empresa || undefined);
       return;
     }
     this.numeroNuevo.set(false);
     this.setPlanilla('numero', valor);
-    this.empresaAutoFijada = false;
-    if (valor) {
-      this.empresaPlanilla.set('');
-      this.empresaValida.set(false);
-      this.cargarContextoPlanilla(undefined, valor);
-    } else {
-      this.empresaPlanilla.set('');
-      this.empresaValida.set(false);
-      this.cargarContextoPlanilla();
-    }
   }
 
   puedeGuardarPlanilla() {
-    if (this.validandoEmpresa() || !this.empresaValida()) return false;
     const p = this.nuevoPlanilla();
     if (!String(p['numero'] ?? '').trim()) return false;
     if (!String(p['idm'] ?? '').trim() && !this.mineroFiltro().trim()) return false;
@@ -690,37 +730,34 @@ export class PlanillaDetalle {
   guardarModal() {
     const tipo = this.modal();
     if (!tipo) return;
-    this.modalMsg.set('Guardando...');
-    this.modalTipo.set('info');
     if (tipo === 'planilla') {
       const texto = this.mineroFiltro().trim();
       const idm = this.nuevoPlanilla()['idm'];
       if (!idm && !texto) {
-        this.modalMsg.set('Selecciona o escribe un minero.');
-        this.modalTipo.set('error');
+        this.snack.mostrar('Selecciona o escribe un minero.', 'error');
         return;
       }
       if (!idm && texto) {
         const empresa = this.empresaPlanilla();
         if (!empresa) {
-          this.modalMsg.set('Selecciona una empresa primero.');
-          this.modalTipo.set('error');
+          this.snack.mostrar('Selecciona una empresa primero.', 'error');
           return;
         }
         this.http.post('/api/tablas/mineros', { nombre: texto, empresa }, { responseType: 'text' }).subscribe({
           next: () => {
-            this.http.get<any>('/api/tablas/mineros').subscribe({
+            this.http.get<any>('/api/tablas/mineros/todos').subscribe({
               next: t => {
-                this.minerosTodos = (t.filas ?? []).map((f: any) => ({ id: f.id, nombre: f.nombre, empresa: f.empresa }));
+                this.minerosTodos = (t ?? []).map((f: any) => ({ id: f.id, nombre: f.nombre, empresa: f.empresa }));
                 this.aplicarFiltroMineros(empresa);
                 const nuevo = this.minerosTodos.find(m => m.nombre === texto && m.empresa === empresa);
-                if (!nuevo) { this.modalMsg.set('No se pudo agregar el minero.'); this.modalTipo.set('error'); return; }
+                if (!nuevo) { this.snack.mostrar('No se pudo agregar el minero.', 'error'); return; }
                 this.setPlanilla('idm', String(nuevo.id));
                 this.guardarPlanilla();
               },
+              error: () => this.snack.mostrar('No se pudo agregar el minero.', 'error'),
             });
           },
-          error: (e) => { this.modalMsg.set(this.msgError(e, 'No se pudo agregar el minero.')); this.modalTipo.set('error'); },
+          error: (e) => this.snack.mostrar(this.msgError(e, 'No se pudo agregar el minero.'), 'error'),
         });
         return;
       }
@@ -729,14 +766,14 @@ export class PlanillaDetalle {
     }
     if (tipo === 'minero') {
       this.http.post('/api/tablas/mineros', this.nuevoMinero(), { responseType: 'text' }).subscribe({
-        next: () => { this.modalMsg.set('Minero agregado.'); this.modalTipo.set('ok'); this.cargarFiltros(this.empresaSel() || undefined, this.numeroSel() || undefined); this.cargarEmpresasTodas(); this.minerosTodos = []; },
-        error: (e) => { this.modalMsg.set(this.msgError(e, 'No se pudo agregar el minero.')); this.modalTipo.set('error'); },
+        next: () => { this.snack.mostrar('Minero agregado.', 'ok'); this.cargarFiltros(); this.cargarEmpresasTodas(); this.minerosTodos = []; },
+        error: (e) => this.snack.mostrar(this.msgError(e, 'No se pudo agregar el minero.'), 'error'),
       });
       return;
     }
     this.http.post('/api/tablas/productos', this.nuevoProducto(), { responseType: 'text' }).subscribe({
-      next: () => { this.modalMsg.set('Producto agregado.'); this.modalTipo.set('ok'); },
-      error: (e) => { this.modalMsg.set(this.msgError(e, 'No se pudo agregar el producto.')); this.modalTipo.set('error'); },
+      next: () => { this.snack.mostrar('Producto agregado.', 'ok'); },
+      error: (e) => this.snack.mostrar(this.msgError(e, 'No se pudo agregar el producto.'), 'error'),
     });
   }
 
@@ -745,13 +782,11 @@ export class PlanillaDetalle {
       .filter(it => it.idp || String(it.unidad).trim())
       .map(it => ({ idp: Number(it.idp), unidad: Number(it.unidad) }));
     if (!items.length) {
-      this.modalMsg.set('Agrega al menos un producto.');
-      this.modalTipo.set('error');
+      this.snack.mostrar('Agrega al menos un producto.', 'error');
       return;
     }
     if (items.some(it => !it.idp || !it.unidad || it.unidad <= 0)) {
-      this.modalMsg.set('Completa producto y unidad válidos.');
-      this.modalTipo.set('error');
+      this.snack.mostrar('Completa producto y unidad válidos.', 'error');
       return;
     }
     const payload = {
@@ -761,21 +796,17 @@ export class PlanillaDetalle {
       items,
     };
     if (!payload.numero || !payload.idm) {
-      this.modalMsg.set('Completa empresa, ficha y minero.');
-      this.modalTipo.set('error');
+      this.snack.mostrar('Completa empresa, ficha y minero.', 'error');
       return;
     }
-    this.modalMsg.set('Guardando...');
-    this.modalTipo.set('info');
     this.http.post('/api/planillas/batch', payload, { responseType: 'text' }).subscribe({
       next: () => {
-        this.modalMsg.set('Entrada agregada.');
-        this.modalTipo.set('ok');
+        this.snack.mostrar('Entrada agregada.', 'ok');
         this.itemsPlanilla.set([{ idp: '', unidad: '' }]);
-        this.cargarFiltros(this.empresaSel() || undefined, this.numeroSel() || undefined);
+        this.cargarFiltros();
         if (this.empresaSel() && this.numeroSel()) this.buscar();
       },
-      error: (e) => { this.modalMsg.set(this.msgError(e, 'No se pudo agregar la entrada.')); this.modalTipo.set('error'); },
+      error: (e) => this.snack.mostrar(this.msgError(e, 'No se pudo agregar la entrada.'), 'error'),
     });
   }
 
@@ -793,10 +824,9 @@ export class PlanillaDetalle {
     forkJoin(reqs).subscribe({
       next: () => {
         this.filas.set(this.filas().map(f => f.minero === fila.minero ? { ...f, ticket: checked } : f));
-        this.mensaje.set('Cambio guardado.');
-        this.tipoMensaje.set('info');
+        this.snack.mostrar('Cambio guardado.', 'ok');
       },
-      error: (e) => { this.mensaje.set(this.msgError(e, 'No se pudo guardar el ticket.')); this.tipoMensaje.set('error'); },
+      error: (e) => this.snack.mostrar(this.msgError(e, 'No se pudo guardar el ticket.'), 'error'),
     });
   }
 
@@ -810,19 +840,17 @@ export class PlanillaDetalle {
     const om = this.obsModal();
     if (!om) return;
     if (!om.ids.length) {
-      this.mensaje.set('No se pudo guardar la observación: falta el id de la planilla.');
-      this.tipoMensaje.set('error');
+      this.snack.mostrar('No se pudo guardar la observación: falta el id de la planilla.', 'error');
       return;
     }
     const reqs = om.ids.map(id => this.http.put(`/api/tablas/planillas/${encodeURIComponent(id)}`, { observaciones: om.texto }, { responseType: 'text' }));
     forkJoin(reqs).subscribe({
       next: () => {
         this.filas.set(this.filas().map(f => om.ids.some(id => f.ids.includes(id)) ? { ...f, observaciones: om.texto } : f));
-        this.mensaje.set('Cambio guardado.');
-        this.tipoMensaje.set('info');
+        this.snack.mostrar('Cambio guardado.', 'ok');
         this.cerrarObs();
       },
-      error: (e) => { this.mensaje.set(this.msgError(e, 'No se pudo guardar la observación.')); this.tipoMensaje.set('error'); },
+      error: (e) => this.snack.mostrar(this.msgError(e, 'No se pudo guardar la observación.'), 'error'),
     });
   }
 
@@ -862,6 +890,12 @@ export class PlanillaDetalle {
   private formatoFecha(f: Date) {
     const p = (n: number) => String(n).padStart(2, '0');
     return `${p(f.getDate())}/${p(f.getMonth() + 1)}/${f.getFullYear()} ${p(f.getHours())}:${p(f.getMinutes())}`;
+  }
+
+  fechaRegistro(valor: string | number | undefined) {
+    if (valor === undefined || valor === null) return '';
+    const f = new Date(valor as any);
+    return isNaN(f.getTime()) ? String(valor) : this.formatoFecha(f);
   }
 
   totalGeneral() {

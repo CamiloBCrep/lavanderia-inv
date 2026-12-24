@@ -1,5 +1,6 @@
 import { Component, inject, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
+import { SnackbarService } from './snackbar';
 
 interface Hoja { encabezados: string[]; filas: string[][]; }
 
@@ -20,10 +21,6 @@ interface Hoja { encabezados: string[]; filas: string[][]; }
           <input id="archivo-excel" type="file" accept=".xlsx" (change)="abrir($event)" />
         </div>
       </div>
-
-      @if (mensaje()) {
-        <p class="status" [class.success]="mensaje() === 'Archivo descargado.'" [class.error]="mensaje().startsWith('No se pudo')">{{ mensaje() }}</p>
-      }
 
       @if (hoja(); as h) {
         <p class="status">Marca las columnas que quieres editar.</p>
@@ -69,11 +66,11 @@ interface Hoja { encabezados: string[]; filas: string[][]; }
 })
 export class Excel {
   private http = inject(HttpClient);
+  private snack = inject(SnackbarService);
   private archivo?: File;
   private cambios = new Map<string, { fila: number; columna: number; valor: string }>();
   hoja = signal<Hoja | null>(null);
   editables = signal(new Set<number>());
-  mensaje = signal('');
 
   abrir(evento: Event) {
     this.archivo = (evento.target as HTMLInputElement).files?.[0];
@@ -81,12 +78,11 @@ export class Excel {
     this.cambios.clear();
     this.editables.set(new Set());
     this.hoja.set(null);
-    this.mensaje.set('Leyendo archivo...');
     const datos = new FormData();
     datos.append('archivo', this.archivo);
     this.http.post<Hoja>('/api/excel/leer', datos).subscribe({
-      next: h => { this.hoja.set(h); this.mensaje.set(''); },
-      error: () => this.mensaje.set('No se pudo leer. Usa un .xlsx con encabezados en la fila 1.'),
+      next: h => { this.hoja.set(h); },
+      error: () => this.snack.mostrar('No se pudo leer. Usa un .xlsx con encabezados en la fila 1.', 'error'),
     });
   }
 
@@ -115,9 +111,9 @@ export class Excel {
         a.download = 'editado_' + this.archivo!.name;
         a.click();
         URL.revokeObjectURL(a.href);
-        this.mensaje.set('Archivo descargado.');
+        this.snack.mostrar('Archivo descargado.', 'ok');
       },
-      error: () => this.mensaje.set('No se pudo guardar. Revisa los números, las fechas (AAAA-MM-DD) y que no edites fórmulas.'),
+      error: () => this.snack.mostrar('No se pudo guardar. Revisa los números, las fechas (AAAA-MM-DD) y que no edites fórmulas.', 'error'),
     });
   }
 }
